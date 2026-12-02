@@ -1,0 +1,5 @@
+# Keep rendered media and local output copies out of the source handoff.
+video/
+out1/
+out2/
+out/

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>STARFALL — one prompt, one game</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#060b19;color:#edf5ff;font-family:system-ui,sans-serif}body{display:grid;place-items:center}canvas{width:min(100vw,177.7778vh);height:min(56.25vw,100vh);touch-action:none;display:block;box-shadow:0 0 100px #16335855}
+</style></head><body><canvas id="game" aria-label="STARFALL: dodge meteors and collect coins. Space to start; arrows or A and D to move; drag to steer."></canvas><script>
+'use strict';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const W=960,H=540,params=new URLSearchParams(location.search),demo=params.get('demo')==='1';
+function resize(){const d=Math.min(devicePixelRatio||1,2);canvas.width=W*d;canvas.height=H*d;ctx.setTransform(d,0,0,d,0,0)}resize();addEventListener('resize',resize);
+function mulberry32(a){return function(){let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+const random=mulberry32(Number(params.get('seed')||7));
+const stars=Array.from({length:95},()=>({x:random()*W,y:random()*H,r:random()*1.5+.35,v:random()*17+8}));
+let best=0;try{best=Number(localStorage.getItem('starfall-best')||0)}catch{}
+let mode='start',time=0,score=0,lives=3,combo=0,inv=0,x=W/2,objects=[],sparks=[],coinClock=0,rockClock=0,last=0,drag=false,target=null;
+const keys=new Set();
+function start(){mode='play';time=0;score=0;lives=3;combo=0;inv=0;x=W/2;objects=[];sparks=[];coinClock=.1;rockClock=.4;target=null}
+function finish(){mode='over';best=Math.max(best,score);try{localStorage.setItem('starfall-best',String(best))}catch{}}
+addEventListener('keydown',e=>{if(['Space','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();keys.add(e.code);if(e.code==='Space'&&mode!=='play')start()});addEventListener('keyup',e=>keys.delete(e.code));
+function pointer(e){const r=canvas.getBoundingClientRect();target=(e.clientX-r.left)/r.width*W}
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);drag=true;if(mode!=='play')start();pointer(e)});canvas.addEventListener('pointermove',e=>{if(drag)pointer(e)});canvas.addEventListener('pointerup',()=>{drag=false;target=null});canvas.addEventListener('pointercancel',()=>{drag=false;target=null});
+addEventListener('blur',()=>{keys.clear();drag=false;target=null});
+function burst(px,py,color){for(let i=0;i<16;i++){const a=random()*Math.PI*2,v=random()*110+35;sparks.push({x:px,y:py,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.6,color})}}
+function update(dt){
+for(const s of stars)s.y=(s.y+s.v*dt)%H;
+if(mode!=='play')return;
+time+=dt;inv=Math.max(0,inv-dt);const stage=Math.floor(time/10),speed=1+stage*.18;
+coinClock-=dt;rockClock-=dt;
+if(coinClock<=0){objects.push({kind:'coin',x:65+random()*830,y:-25,r:13,vy:120*speed,spin:random()*6});coinClock=.65+random()*.4}
+if(rockClock<=0){objects.push({kind:'rock',x:40+random()*880,y:-35,r:18+random()*14,vy:(135+random()*45)*speed,spin:random()*6});rockClock=Math.max(.25,.65-stage*.05)}
+if(demo){const coins=objects.filter(o=>o.kind==='coin'&&o.y<485&&o.y>110).sort((a,b)=>b.y-a.y);target=coins[0]?.x??W/2;for(const o of objects){if(o.kind==='rock'&&o.y>290&&o.y<520&&Math.abs(o.x-x)<o.r+65){target=x+(x<o.x?-155:155);break}}}
+let dir=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);
+if(!dir&&target!==null)dir=Math.max(-1,Math.min(1,(target-x)/35));x=Math.max(28,Math.min(W-28,x+dir*430*dt));
+for(const o of objects){o.y+=o.vy*dt;o.spin+=dt*2;if(Math.hypot(o.x-x,o.y-475)<o.r+18){if(o.kind==='coin'){combo++;score+=10*Math.min(5,combo);o.dead=true;burst(o.x,o.y,'#ffcf52')}else if(inv<=0){lives--;combo=0;inv=1.5;o.dead=true;burst(x,475,'#ff766a');if(lives<=0)finish()}}}
+objects=objects.filter(o=>!o.dead&&o.y<H+50);for(const p of sparks){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}sparks=sparks.filter(p=>p.life>0);if(time>=60)finish();
+}
+function text(s,px,py,size,color='#edf5ff',align='left'){ctx.fillStyle=color;ctx.font=`700 ${size}px system-ui`;ctx.textAlign=align;ctx.fillText(s,px,py)}
+function draw(){
+const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#080e24');g.addColorStop(1,'#112c43');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ctx.fillStyle='#95b8d8';for(const s of stars){ctx.globalAlpha=.3+s.r/3;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill()}ctx.globalAlpha=1;
+ctx.strokeStyle='#3f788244';ctx.lineWidth=1;for(let i=0;i<12;i++){ctx.beginPath();ctx.moveTo(i*90,520);ctx.lineTo(i*90+80,520);ctx.stroke()}
+for(const o of objects){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.spin);if(o.kind==='coin'){ctx.shadowColor='#ffd05b';ctx.shadowBlur=16;ctx.fillStyle='#ffcc50';ctx.beginPath();ctx.arc(0,0,o.r,0,7);ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#fff0ae';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.stroke();text('+',0,5,16,'#855b14','center')}else{ctx.shadowColor='#ff7567';ctx.shadowBlur=15;ctx.fillStyle='#e87869';ctx.beginPath();for(let i=0;i<9;i++){const a=i*Math.PI*2/9,r=o.r*(i%2?.83:1);ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#a84e51';ctx.beginPath();ctx.arc(-5,-4,o.r*.28,0,7);ctx.fill();ctx.beginPath();ctx.arc(7,7,o.r*.18,0,7);ctx.fill()}ctx.restore()}
+for(const p of sparks){ctx.globalAlpha=p.life/.6;ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,4,4)}ctx.globalAlpha=1;
+if(inv<=0||Math.floor(inv*12)%2===0){ctx.save();ctx.translate(x,475);ctx.shadowColor='#60edff';ctx.shadowBlur=22;ctx.fillStyle='#64eaff';ctx.beginPath();ctx.moveTo(0,-24);ctx.lineTo(19,20);ctx.lineTo(0,12);ctx.lineTo(-19,20);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#eefcff';ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(6,5);ctx.lineTo(-6,5);ctx.fill();ctx.fillStyle='#ffcd62';ctx.beginPath();ctx.moveTo(-7,20);ctx.lineTo(0,30+Math.sin(time*35)*6);ctx.lineTo(7,20);ctx.fill();ctx.restore()}
+ctx.fillStyle='#050b1bcc';ctx.fillRect(0,0,W,78);text('SCORE',30,27,11,'#8fa9c4');text(String(score).padStart(4,'0'),30,59,29);text(`${Math.max(0,60-Math.floor(time))}s`,W/2,49,28,'#eaf4ff','center');text('LIVES',W-30,27,11,'#8fa9c4','right');text('♥ '.repeat(lives).trim(),W-30,58,25,'#ff8b9a','right');
+if(mode==='play'){text('STARFALL  /  ONE PROMPT, ONE GAME',W/2,H-14,11,'#83b1c5','center');if(combo>1)text(`COMBO ×${Math.min(5,combo)}`,30,100,15,'#ffcf52');text(`LEVEL ${1+Math.floor(time/10)}`,W-30,100,13,'#a0bbc9','right')}
+if(mode!=='play'){ctx.fillStyle='#050b1bd9';ctx.fillRect(0,78,W,H-78);text(mode==='start'?'STARFALL':'ROUND COMPLETE',W/2,232,mode==='start'?72:46,'#72ecff','center');text(mode==='start'?'one prompt built this game':`SCORE ${score}  /  BEST ${best}`,W/2,285,24,'#f4f7ff','center');text(mode==='start'?'Dodge the meteors. Collect the coins.':'Catch coins in a row to multiply your score.',W/2,332,17,'#a9bdd0','center');text(mode==='start'?'Press Space / tap to play':'Press Space to play again',W/2,394,22,'#ffcf52','center');text('← →  /  A D    ·    mouse or touch drag',W/2,438,14,'#8fa9c4','center')}
+}
+function frame(ms){const dt=Math.min(.033,(ms-last)/1000||0);last=ms;update(dt);draw();requestAnimationFrame(frame)}
+// Expose a small read-only snapshot for honest capture and input verification.
+window.starfallState=()=>({mode,score,lives,time,x,objects:objects.map(o=>({kind:o.kind,x:o.x,y:o.y}))});
+if(demo)start();requestAnimationFrame(frame);
+if(demo&&params.get('record')==='1'){
+setTimeout(()=>{const chunks=[],rec=new MediaRecorder(canvas.captureStream(30),{mimeType:'video/webm;codecs=vp9',videoBitsPerSecond:8000000});rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.onstop=async()=>{const res=await fetch('/upload',{method:'POST',body:new Blob(chunks,{type:'video/webm'})});console.log('capture uploaded',res.status)};rec.start();setTimeout(()=>rec.stop(),15000)},250);
+}
+</script></body></html>

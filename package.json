@@ -1,0 +1,11 @@
+{
+  "name": "starfall-one-prompt-entry",
+  "private": true,
+  "type": "module",
+  "description": "Original STARFALL game and deterministic make.fun post handoff.",
+  "scripts": {
+    "verify": "node tools/verify-game.mjs",
+    "capture": "node tools/browser-check.mjs"
+  },
+  "engines": { "node": ">=22.18.0" }
+}
